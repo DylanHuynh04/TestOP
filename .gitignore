@@ -36,4 +36,6 @@ Thumbs.db
 .idea/
 .agent/
 .agents/
+.codegraph/
 .impeccable/config.local.json
+.impeccable/hook.cache.json
