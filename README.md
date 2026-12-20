@@ -1,4 +1,36 @@
+<div align="center">
+
 # Beacon RAG Stack — Grounded AI Support & Delta-Sync Engine
+
+<p>
+  <img src="https://img.shields.io/badge/ARCHITECTURE-HEXAGONAL-0F766E?style=for-the-badge" alt="Hexagonal Architecture" />
+  <img src="https://img.shields.io/badge/PYTHON-3.11+-3776AB?style=for-the-badge&logo=python&logoColor=white" alt="Python 3.11+" />
+  <img src="https://img.shields.io/badge/FASTAPI-AI_SERVICE-009688?style=for-the-badge&logo=fastapi&logoColor=white" alt="FastAPI" />
+  <img src="https://img.shields.io/badge/NODE.JS-22+-339933?style=for-the-badge&logo=nodedotjs&logoColor=white" alt="Node.js 22+" />
+  <img src="https://img.shields.io/badge/TYPESCRIPT-STRICT-3178C6?style=for-the-badge&logo=typescript&logoColor=white" alt="TypeScript" />
+</p>
+<p>
+  <img src="https://img.shields.io/badge/REACT-18-20232A?style=for-the-badge&logo=react&logoColor=61DAFB" alt="React 18" />
+  <img src="https://img.shields.io/badge/POSTGRESQL-16-4169E1?style=for-the-badge&logo=postgresql&logoColor=white" alt="PostgreSQL 16" />
+  <img src="https://img.shields.io/badge/GEMINI-2.0_FLASH-4285F4?style=for-the-badge&logo=google&logoColor=white" alt="Gemini 2.0 Flash" />
+  <img src="https://img.shields.io/badge/OPENAI-FILE_SEARCH-11181C?style=for-the-badge&logo=openai&logoColor=white" alt="OpenAI File Search" />
+  <img src="https://img.shields.io/badge/DOCKER-EXIT_0_JOB-2496ED?style=for-the-badge&logo=docker&logoColor=white" alt="Docker" />
+  <img src="https://img.shields.io/badge/PYTEST-18%2F18_PASS-15803D?style=for-the-badge&logo=pytest&logoColor=white" alt="Pytest 18/18 Pass" />
+</p>
+
+<p>
+  <a href="docs/README.md">Docs Index</a> ·
+  <a href="docs/architecture.md">Architecture</a> ·
+  <a href="docs/data-flow.md">Data Flow</a> ·
+  <a href="docs/ingestion-pipeline.md">Ingestion Pipeline</a> ·
+  <a href="docs/rag-system.md">RAG System</a> ·
+  <a href="docs/database-design.md">Database ERD</a> ·
+  <a href="docs/api-reference.md">API Reference</a> ·
+  <a href="docs/delivery-video-script.md">10-Min Video Script (EN/VI)</a> ·
+  <a href="docs/master-prompts.md">Master Prompts</a>
+</p>
+
+</div>
 
 A production-minded **Retrieval-Augmented Generation (RAG)** customer support platform and automated daily knowledge-base synchronization pipeline built with **Hexagonal Architecture (Ports & Adapters)**.
 
