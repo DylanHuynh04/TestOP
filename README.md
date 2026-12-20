@@ -175,16 +175,20 @@ stateDiagram-v2
 
 ---
 
-## Technology Stack
+## Technical Stack & Architecture
 
-| Layer | Technology |
+| Layer | Technologies & Patterns |
 | --- | --- |
-| **Frontend** | React 18, TypeScript, Vite, Tailwind CSS, TanStack Query, React Router |
-| **API Gateway** | Node.js 22+, TypeScript, Express, Zod, `pg` |
-| **AI & Ingestion** | Python 3.11+, FastAPI, Pydantic, SQLAlchemy 2.0, Alembic, `httpx`, BeautifulSoup4, Markdownify |
-| **AI Providers** | Google GenAI (`FileSearchStore`, `gemini-2.0-flash`, `gemini-2.5-flash`), Pollinations.ai Text API, OpenAI Responses API |
-| **Database** | PostgreSQL 16 (isolated `app` and `ingestion` schemas) + `local-json` standalone CLI fallback |
-| **Infrastructure** | Docker, Docker Compose, Railway Cron, GitHub Actions |
+| **Architecture** | **Hexagonal Architecture (Ports & Adapters)**, Modular BFF, Dependency Inversion (`Domain` → `Ports` → `Application` → `Infrastructure` → `Presentation`), Two-Phase Sync Safety |
+| **Frontend** | React 18, TypeScript, Vite 6, Tailwind CSS, TanStack Query, React Router, Lucide Icons (`IBM Plex Sans` / `IBM Plex Mono` design system) |
+| **API Gateway (`backend/`)** | Node.js 22+, TypeScript, Express 4, Zod validation, Axios, `pg` connection pool (owns `app.*` schema) |
+| **AI & Ingestion (`ai-service/`)** | Python 3.11+, FastAPI, Pydantic v2, SQLAlchemy 2.0, Alembic, `httpx`, BeautifulSoup4, Markdownify (owns `ingestion.*` schema) |
+| **Data Processing & Sync** | Zendesk Help Center API (paginated + `ZENDESK_EXTRA_QUERIES`), HTML-to-Markdown normalization, SHA-256 delta detection (`ContentHash`) |
+| **AI & Fault-Tolerant RAG** | Google GenAI (`gemini-2.0-flash` + `FileSearchStore`) → `gemini-2.5-flash` → Pollinations.ai Text API (`local_retriever.py`) → OpenAI Responses API (`file_search`, static `800`/`200` overlap) |
+| **Database & Fallback** | PostgreSQL 16 (isolated `app` and `ingestion` schemas) + standalone `local-json` (`.sync_state.json` / `.sync_jobs.json`) and in-memory chat fallback |
+| **Security & Reliability** | Environment-only secrets (`.env.sample`), constant-time `X-Service-Token` (`hmac.compare_digest`), CORS whitelist, placeholder-key filtering, exponential retry backoff |
+| **Testing & Quality** | `pytest` (18/18 unit tests passing), TypeScript strict checks (`tsc --noEmit`), Vite production build |
+| **Infrastructure & CI/CD** | Docker (root one-shot `Dockerfile` exiting `0`), Docker Compose, Railway Cron (`06:00 UTC`), GitHub Actions (`daily-sync.yml` + artifact logs) |
 
 ---
 
