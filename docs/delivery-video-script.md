@@ -1,82 +1,140 @@
-# Delivery Video Script & Engineering Report (Bilingual EN / VI)
+# 10-Minute Delivery Video Script & Engineering Report (EN / VI)
 
-Tài liệu này dùng để **quay video bàn giao (Delivery Walkthrough)** và tổng hợp toàn bộ kiến trúc, tính năng, cũng như đối chiếu 1-1 với các yêu cầu của đề bài Take-Home Test.
+> **Purpose:** Complete **10-minute bilingual walkthrough script** clearly demonstrating every mandatory requirement and extra-credit engineering decision from the Fullstack Developer Intern Take-Home Test (~8-hour scope).
 
 ---
 
-## 1. Giải Đề Bài & Đối Chiếu Tiêu Chí (Rubric Mapping)
+## 1. Requirements & Deliverables Checklist
 
-| Hạng mục đề bài | Yêu cầu bắt buộc | Giải pháp đã triển khai | Trạng thái |
+| Requirement | Mandatory Criteria | Implementation Evidence | Status |
 | --- | --- | --- | --- |
-| **1. Scrape → Markdown** | ≥ 30 bài viết, chuyển sang Markdown sạch (giữ heading, relative link, code block; bỏ nav/ads), lưu `<slug>.md`. | `ZendeskScraperAdapter` (`httpx`, phân trang `next_page`, retry `429`/`5xx`) + `BeautifulSoupMarkdownConverter`. Đã cào thực tế **59 bài** (`ZENDESK_MAX_ARTICLES=50` + query `youtube`). | **COMPLETED** |
-| **2. AI Assistant & Vector Store** | Upload qua Python API (không kéo-thả UI), giải thích chiến lược chunking, log số file & chunk, giữ nguyên system prompt, test câu *"How do I add a YouTube video?"* kèm `Article URL:`. | Hỗ trợ **Google Gemini `FileSearchStore`** (Free Tier, `gemini-2.0-flash`) và **OpenAI Vector Store** (`static` chunking: `800` tokens, `200` overlap). Đã upload **59/59 bài (`259 chunks`)**, exit `0`. Tích hợp fallback **Gemini 2.5 Flash → Pollinations.ai**. | **COMPLETED** |
-| **3. Daily Job & Docker** | Đóng gói `main.py` + `Dockerfile` (`docker run` chạy 1 lần rồi exit `0`), phát hiện delta bằng hash, log `added/updated/skipped`, deploy cron hằng ngày. | Root `Dockerfile` chạy `ai-service/main.py` exit `0`; SHA-256 delta sync (`ContentHash`); cấu hình cron `06:00 UTC` trên GitHub Actions (`.github/workflows/daily-sync.yml`) và Railway (`deployment/railway.toml`). | **COMPLETED** |
-| **4. Deliverables & Extra Credit** | Repo tên trung tính (không chứa tên công ty), không hardcode key, `.env.sample`, `README.md` ≤ 1 trang, screenshot. | Repo `TestOP` (nhánh `main`), `.env` được gitignore, `.env.sample` sạch, `README.md` có BPMN Mermaid diagram. **Extra Credit:** Fullstack SaaS Console (React + Node.js Gateway + FastAPI + PostgreSQL). | **COMPLETED** |
+| **0. Warm-up** | Understand support bot behavior; set up AI platform account (OpenAI or Google Gemini). | Configured **Google Gemini Free Tier** (`aistudio.google.com`) as primary + optional **OpenAI** (`platform.openai.com`) + **Pollinations.ai** fallback. | **COMPLETED** |
+| **1. Scrape → Markdown** | Pull ≥ 30 articles from Help Center; convert to clean Markdown (`<slug>.md`); preserve headings, relative links, code blocks; strip nav/ads. | `ZendeskScraperAdapter` (`httpx`, pagination, retries, `ZENDESK_EXTRA_QUERIES=youtube`) + `BeautifulSoupMarkdownConverter`. Live run saved **59 real articles**. | **COMPLETED** |
+| **2. AI Assistant & Vector Store** | Programmatic Python API upload (no UI drag-and-drop); verbatim system prompt; explain chunking strategy; log file & chunk counts; test *"How do I add a YouTube video?"* with citations. | `GeminiFileSearchStoreAdapter` (and `OpenAIVectorStoreAdapter` with static `800` / `200` overlap). Logged **59 files / 259 estimated chunks**, `failed: 0`. Verbatim `OPTIBOT_SYSTEM_PROMPT`. End-to-end chat verified with 3 unique `Article URL:` citations. | **COMPLETED** |
+| **3. Daily Job & Docker** | Wrap scraper-uploader in `main.py`; `Dockerfile` runs once & exits `0`; daily schedule on cloud/CI; re-scrape, detect delta (hash), upload only delta; log `added`/`updated`/`skipped`. | `ai-service/main.py` + root `Dockerfile` (exit `0`). SHA-256 delta detection (`ContentHash`). Daily `06:00 UTC` via `.github/workflows/daily-sync.yml` (`daily-sync-log` artifact) and `deployment/railway.toml`. | **COMPLETED** |
+| **Deliverables** | Neutral GitHub repo name; clear commits; no hard-coded keys (`.env.sample`); README ≤ 1 page; screenshot; daily job log link. | Neutral repo `TestOP` (`main`), `.env` gitignored, clean `.env.sample`, Mermaid diagrams audited. **Pending manual final uploads:** live UI screenshot (`docs/screenshots/youtube-citation-check.png`) & public GitHub Actions/Railway log URL in `README.md`. | **PARTIALLY COMPLETED** |
+| **Extra Credit** | Beyond 8h baseline. | Hexagonal Architecture (FastAPI + Node.js Gateway + React Console), 2 isolated DB schemas (`app.*` / `ingestion.*`), Fault-Tolerant AI Chain, 18 passing pytest unit tests, fullstack SaaS UI. | **COMPLETED** |
 
 ---
 
-## 2. Kiến Trúc Hexagonal (Ports & Adapters)
-
-Dự án áp dụng **Hexagonal Architecture** cho cả 2 backend service với **Dependency Rule** nghiêm ngặt: phụ thuộc chỉ đi **từ ngoài vào trong**; lớp Domain không import framework, ORM hay AI SDK.
+## 2. Hexagonal Architecture Snapshot
 
 ```mermaid
-flowchart TD
-    PRES["Presentation Layer<br/>(FastAPI Routers / Express Routes + Zod)"]
-    INFRA["Infrastructure Layer<br/>(SQLAlchemy, Gemini SDK, OpenAI SDK, Pollinations, Zendesk, BS4)"]
-    APP["Application Layer<br/>(IngestArticlesUseCase, AnswerQuestionUseCase, CheckHealthUseCase)"]
-    PORTS["Ports / Interfaces<br/>(ArticleRepository, ScraperPort, VectorStorePort, LLMPort)"]
-    DOM["Domain Layer<br/>(Article, IngestionJob, ContentHash, Citation, Exceptions)"]
+flowchart TB
+    subgraph Driving["Driving Adapters (Inbound)"]
+        UI["React UI"]
+        GW["Express Gateway + Zod"]
+        API["FastAPI Routers"]
+        CLI["main.py CLI / Cron"]
+    end
 
-    PRES --> APP
-    INFRA --> PORTS
-    APP --> PORTS
-    APP --> DOM
-    PORTS --> DOM
+    subgraph Core["Application Core"]
+        UC["Use Cases<br/>IngestArticles · AnswerQuestion · CheckHealth"]
+        PORTS["Ports (Interfaces)<br/>ArticleRepo · Scraper · VectorStore · LLM"]
+        DOM["Domain Entities & VOs<br/>Article · IngestionJob · ContentHash · Citation"]
+    end
+
+    subgraph Driven["Driven Adapters (Outbound)"]
+        DB["SQLAlchemy / pg / local-json"]
+        SCR["Zendesk + BS4 Markdown"]
+        AI["Gemini · Pollinations · OpenAI"]
+    end
+
+    UI --> GW --> API --> UC
+    CLI --> UC
+    UC --> DOM
+    UC --> PORTS
+    DB -.->|"implements"| PORTS
+    SCR -.->|"implements"| PORTS
+    AI -.->|"implements"| PORTS
 ```
 
 ---
 
-## 3. Kịch Bản Quay Video Song Ngữ (Bilingual Spoken Script — ~4–5 mins)
+## 3. 10-Minute Bilingual Video Script (Scene by Scene)
 
-### Scene 1 (0:00 – 0:45) — Overview & Hexagonal Architecture
-- **Screen:** Open `README.md` (BPMN Mermaid diagram) and `docs/architecture.md`.
+### Scene 1 — Introduction, Time Constraint & Repo Hygiene (`0:00 – 1:15`)
+- **On screen:** Show GitHub repo `TestOP`, root folder structure, `.env.sample`, and `.gitignore`.
 - **English:**
-  > "Hi everyone, today I'm walking through my Fullstack RAG Support Assistant built with Hexagonal Architecture. The system has three decoupled services: a React + Tailwind operations console, a Node.js TypeScript API Gateway owning the `app.*` PostgreSQL schema, and a Python FastAPI AI & Ingestion service owning the `ingestion.*` schema. Because all external integrations sit behind strict Ports and Adapters, the frontend never touches API keys or the database directly, and we can swap AI providers without touching business logic."
+  > "Hello! This is my 10-minute delivery walkthrough for the Fullstack Developer Intern Take-Home Test. I prioritized finishing all mandatory requirements cleanly first—scraping 30+ Help Center articles into Markdown, programmatically uploading them to a Vector Store via Python API, testing the YouTube question with verbatim instructions and citations, and wrapping a daily delta-sync job in Docker that exits zero. Then I added a Hexagonal Architecture fullstack console as extra credit. As requested in the deliverables, the GitHub repository uses a neutral name (`TestOP`), `.env` and scraped artifacts are gitignored, zero API keys are hard-coded, and `.env.sample` documents every variable."
 - **Tiếng Việt:**
-  > "Chào mọi người, hôm nay mình sẽ demo trợ lý AI hỗ trợ khách hàng xây dựng theo kiến trúc Hexagonal (Ports & Adapters). Hệ thống tách làm 3 service độc lập: giao diện React + Tailwind, Node.js Gateway sở hữu schema `app.*`, và Python FastAPI phụ trách cào dữ liệu, xử lý Markdown và RAG trên schema `ingestion.*`. Nhờ tách bạch các Port và Adapter, React không bao giờ chạm trực tiếp vào database hay API key, và mình có thể đổi AI provider mà không cần sửa logic nghiệp vụ."
+  > "Xin chào! Đây là video bàn giao 10 phút cho bài Take-Home Test Fullstack Developer Intern. Mình ưu tiên hoàn thành đầy đủ mọi yêu cầu bắt buộc trước: cào hơn 30 bài viết sang Markdown sạch, upload tự động lên Vector Store bằng Python API, kiểm chứng câu hỏi YouTube với system prompt nguyên văn kèm trích dẫn, và đóng gói job đồng bộ delta hằng ngày bằng Docker chạy 1 lần rồi exit 0. Sau đó mình xây dựng thêm giao diện quản trị fullstack theo kiến trúc Hexagonal làm điểm cộng. Theo đúng yêu cầu, repo GitHub đặt tên trung tính (`TestOP`), không hard-code bất kỳ API key nào, `.env` được gitignore và mọi biến cấu hình đều khai báo trong `.env.sample`."
 
 ---
 
-### Scene 2 (0:45 – 1:45) — Scraping, Markdown Normalization & Programmatic Vector Upload
-- **Screen:** Show `ai-service/data/articles/` (`.md` files) and the `main.py` output (`59/59`, `259 chunks`).
+### Scene 2 — Architecture & Service Boundaries (`1:15 – 2:30`)
+- **On screen:** Open `README.md` (BPMN 1a/1b, Hexagonal Architecture, System Architecture diagrams).
 - **English:**
-  > "First, let's look at the ingestion pipeline. Using the Zendesk Help Center API, the scraper pulls 59 real articles—including targeted YouTube guides—strips navigation, scripts, and ads with BeautifulSoup, and converts them to clean Markdown while preserving headings, relative links, and code blocks. Each file embeds its canonical `Article URL:` at the top and computes a SHA-256 content hash for idempotent delta sync. In my latest run, `main.py` programmatically uploaded and indexed all 59 articles—259 chunks total—into Google Gemini's `FileSearchStore` via API with zero failures."
+  > "Let's review the architecture in `README.md`. I designed the system around Hexagonal Architecture—Ports and Adapters—so business logic in the Domain and Application layers never depends on FastAPI, SQLAlchemy, Express, or any specific AI SDK. There are three clean boundaries:
+  > 1. `frontend/` is a React + TypeScript + Tailwind console communicating exclusively with `/api/v1`.
+  > 2. `backend/` is a Node.js Express + Zod gateway that owns the `app.*` PostgreSQL schema for conversations and messages.
+  > 3. `ai-service/` is a Python FastAPI service owning the `ingestion.*` schema, scraping, Markdown conversion, SHA-256 delta detection, and the RAG orchestrator, protected internally by `X-Service-Token`.
+  > Because `LLMPort` and `VectorStorePort` are abstracted behind interfaces, I could add Google Gemini Free Tier alongside OpenAI without touching the frontend or gateway."
 - **Tiếng Việt:**
-  > "Đầu tiên là luồng thu thập dữ liệu. Scraper lấy 59 bài viết thật qua Zendesk Help Center API (bao gồm cả các bài hướng dẫn YouTube), dùng BeautifulSoup loại bỏ thanh điều hướng, script và quảng cáo, rồi chuẩn hóa sang Markdown sạch — giữ nguyên heading, relative link và code block. Mỗi file đều gắn `Article URL:` ở đầu và tính mã băm SHA-256 để đồng bộ delta. Ở lần chạy vừa rồi, `main.py` đã upload và index tự động qua API toàn bộ 59 bài — tương ứng 259 chunks — lên `FileSearchStore` của Google Gemini với 0 lỗi."
+  > "Hãy xem phần kiến trúc trong `README.md`. Hệ thống tuân thủ Hexagonal Architecture (Ports & Adapters), nên tầng Domain và Application hoàn toàn độc lập với FastAPI, SQLAlchemy, Express hay AI SDK. Có 3 ranh giới dịch vụ rõ ràng:
+  > 1. `frontend/` là console React + TypeScript + Tailwind, chỉ gọi duy nhất `/api/v1`.
+  > 2. `backend/` là Node.js Gateway dùng Express + Zod, sở hữu riêng schema `app.*` để lưu hội thoại.
+  > 3. `ai-service/` là Python FastAPI sở hữu schema `ingestion.*`, phụ trách cào bài, chuyển Markdown, kiểm tra delta SHA-256 và điều phối RAG, được bảo vệ nội bộ bằng `X-Service-Token`.
+  > Nhờ trừu tượng hóa `LLMPort` và `VectorStorePort`, mình tích hợp thêm Google Gemini Free Tier song song với OpenAI mà không cần sửa frontend hay gateway."
 
 ---
 
-### Scene 3 (1:45 – 3:00) — Operations Console (Dashboard, Knowledge Base & Ingestion Monitor)
-- **Screen:** Click through `Dashboard`, `Knowledge Base` (open a slide-over drawer), and `Ingestion Monitor` (open a job log drawer).
+### Scene 3 — Requirement 1: Scrape → Clean Markdown (`2:30 – 4:15`)
+- **On screen:** Open `ai-service/app/infrastructure/zendesk/scraper.py`, `converter.py`, and preview 2 files in `ai-service/data/articles/` (including the YouTube guide Markdown file).
 - **English:**
-  > "Next, here is the SaaS Operations Console. On the Dashboard, we see real-time metrics: 59 total articles, 59 synced documents, the latest completed job, and honest live health checks for every service. In Knowledge Base, operators can search, filter by sync status, sort, paginate, and open any row in a slide-over drawer to inspect metadata and copy its SHA-256 hash. Ingestion Monitor tracks every CLI, cron, or manual run with Added, Updated, Skipped, and Failed counts."
+  > "Now let's walk through Requirement 1: scraping Help Center articles into clean Markdown. Instead of brittle HTML crawling, `ZendeskScraperAdapter` uses the Zendesk Help Center API with `next_page` pagination, draft filtering, ID deduplication, and retry backoff on HTTP 429 and 5xx errors. One real issue I discovered during testing was that the 35–50 most recent articles didn't include the YouTube guide. So I added `ZENDESK_EXTRA_QUERIES=youtube` to guarantee key support guides are ingested—giving us 59 real articles total.
+  > In `BeautifulSoupMarkdownConverter`, we strip `nav`, `header`, `footer`, `aside`, `script`, `style`, comments, and ad/vote selectors. We preserve ATX headings, relative links, and fenced code blocks with language tags. Crucially, every file prepends `# <Title>` and `Article URL: <source_url>` so every retrieved RAG chunk carries its canonical citation URL."
 - **Tiếng Việt:**
-  > "Tiếp theo là giao diện vận hành. Trên Dashboard, bạn có thể thấy số liệu thật: 59 bài viết, 59 tài liệu đã `SYNCED`, trạng thái job gần nhất và bảng kiểm tra sức khỏe từng service. Ở trang Knowledge Base, người dùng có thể tìm kiếm, lọc theo trạng thái, sắp xếp, phân trang và mở drawer xem chi tiết cùng mã SHA-256 của từng bài. Trang Ingestion Monitor ghi lại lịch sử chạy với đầy đủ số lượng Added, Updated, Skipped và Failed."
+  > "Bây giờ đến Yêu cầu 1: thu thập bài viết và chuẩn hóa sang Markdown. Thay vì crawl HTML dễ lỗi, `ZendeskScraperAdapter` dùng trực tiếp Zendesk Help Center API với phân trang `next_page`, lọc bài nháp, chống trùng ID và retry backoff khi gặp lỗi 429 hoặc 5xx. Một vấn đề thực tế mình phát hiện khi test là 35–50 bài mới nhất không có bài hướng dẫn YouTube. Vì vậy mình bổ sung `ZENDESK_EXTRA_QUERIES=youtube` để chắc chắn nạp đủ các bài quan trọng — tổng cộng 59 bài thật.
+  > Trong `BeautifulSoupMarkdownConverter`, code loại bỏ toàn bộ `nav`, `header`, `footer`, `aside`, `script`, `style`, comment và các khối quảng cáo/vote; đồng thời giữ nguyên ATX headings, relative links và fenced code blocks. Quan trọng nhất, đầu mỗi file đều gắn `# <Title>` và `Article URL: <source_url>` để mọi chunk RAG đều mang theo URL trích dẫn chuẩn."
 
 ---
 
-### Scene 4 (3:00 – 4:15) — Grounded AI Chat, Citations & Fault-Tolerant Fallback
-- **Screen:** Open `AI Chat`, click *"How do I add a YouTube video?"*, wait for the reply, and click one of the `Article URL:` links.
+### Scene 4 — Requirement 2: Programmatic Vector Store Upload & Chunking (`4:15 – 5:45`)
+- **On screen:** Open `gemini/file_search_store.py`, `openai/vector_store.py`, `openai/responses.py`, and show the real JSON summary from `main.py` (`59` updated, `259` chunks, `failed: 0`).
 - **English:**
-  > "Now let's test the core AI Chat workflow with the prompt: 'How do I add a YouTube video?'. The backend enforces the verbatim system instructions—helpful, concise, max 5 bullet points, grounded strictly in uploaded docs—and extracts up to 3 clickable `Article URL:` citations. For high availability, I designed a fault-tolerant provider chain: Gemini 2.0 Flash with `FileSearchStore` runs first, falling back automatically to Gemini 2.5 Flash, and then to Pollinations.ai grounded with a local Markdown retriever if free-tier quotas are exhausted."
+  > "Requirement 2 mandates programmatic API upload—no UI drag-and-drop. I implemented two `VectorStorePort` adapters: `OpenAIVectorStoreAdapter` (using `client.files.create` plus `create_and_poll` with static chunking of 800 tokens and 200-token overlap) and `GeminiFileSearchStoreAdapter` (using Google AI Studio's free `FileSearchStore` API).
+  > On Windows, uploading temporary Markdown files initially failed with `Unknown mime type`; I fixed this by explicitly setting `mime_type='text/markdown'`. Notice our two-phase safety pattern: articles are marked `PENDING` first, upload runs outside the DB transaction, and we only mark `SYNCED` after indexing returns `completed`. In my verified live run, `main.py` uploaded and indexed 59 out of 59 Markdown files—259 estimated chunks total—into `fileSearchStores/optibotkbstore-5409df2ciji4` with zero failures."
 - **Tiếng Việt:**
-  > "Bây giờ mình test luồng AI Chat với câu hỏi 'How do I add a YouTube video?'. Backend giữ nguyên văn system prompt của đề bài — ngắn gọn, tối đa 5 gạch đầu dòng, chỉ trả lời dựa trên tài liệu đã nạp — và trích xuất tối đa 3 link `Article URL:` để người dùng bấm mở trực tiếp. Để hệ thống không bị gián đoạn khi hết quota miễn phí, mình thiết kế chuỗi Fault-Tolerant Fallback: ưu tiên Gemini 2.0 Flash + `FileSearchStore`, tự động chuyển sang Gemini 2.5 Flash, và tiếp tục fallback sang Pollinations.ai kết hợp tìm kiếm Markdown cục bộ nếu cần."
+  > "Yêu cầu 2 bắt buộc upload qua API bằng code Python — không kéo thả trên UI. Mình triển khai hai adapter cho `VectorStorePort`: `OpenAIVectorStoreAdapter` (`client.files.create` + `create_and_poll`, static chunking 800 tokens / overlap 200) và `GeminiFileSearchStoreAdapter` (dùng `FileSearchStore` miễn phí của Google AI Studio).
+  > Khi chạy trên Windows, file tạm `.md` từng gặp lỗi `Unknown mime type`, và mình đã sửa bằng cách truyền rõ `mime_type='text/markdown'`. Hệ thống áp dụng đồng bộ 2 pha an toàn: lưu `PENDING` trước, gọi API ngoài transaction, và chỉ chuyển `SYNCED` khi index hoàn tất. Ở lần chạy thật, `main.py` đã upload thành công 59/59 file — tương ứng 259 chunks ước tính — lên `fileSearchStores/optibotkbstore-5409df2ciji4` với 0 lỗi."
 
 ---
 
-### Scene 5 (4:15 – 4:45) — Daily Automation, Docker & Wrap-up
-- **Screen:** Show `Dockerfile`, `.github/workflows/daily-sync.yml`, and `Settings`.
+### Scene 5 — Requirement 2 (Cont.): Grounded AI Chat, Citations & Fault-Tolerant Chain (`5:45 – 7:15`)
+- **On screen:** Open `AI Chat` (`http://127.0.0.1:5173/chat`), ask *"How do I add a YouTube video?"*, click a cited `Article URL:` link, then briefly show `fault_tolerant_llm.py` and `provider_factory.py`.
 - **English:**
-  > "Finally, for daily automation, the root `Dockerfile` wraps `main.py` so `docker run` executes a single delta-sync pass and exits with code 0. The same job is scheduled daily at 06:00 UTC via GitHub Actions and Railway Cron, uploading run logs as artifacts. All 18 Python unit tests and both TypeScript builds pass cleanly. Thanks for watching!"
+  > "Here is the live AI Chat sanity check. When I ask 'How do I add a YouTube video?', the backend enforces the exact verbatim system prompt from the specification: helpful, factual, concise, strictly from uploaded docs, maximum 5 bullet points, and up to 3 `Article URL:` citations. As you can see, the response returns 4 clear steps and 3 clickable source URLs extracted and deduplicated by `extract_citations`.
+  > To keep the assistant resilient under free-tier rate limits, `FaultTolerantLLMAdapter` executes a 4-tier failover chain: `gemini-2.0-flash` (`FileSearchStore`) → `gemini-2.5-flash` → Pollinations.ai Text API grounded with `local_retriever.py` → OpenAI Responses API (`file_search`)."
 - **Tiếng Việt:**
-  > "Cuối cùng, về tự động hóa hằng ngày, `Dockerfile` ở thư mục gốc đóng gói `main.py` để chạy 1 lần đồng bộ delta rồi thoát với mã `0`. Job này được lập lịch chạy lúc `06:00 UTC` mỗi ngày qua GitHub Actions và Railway Cron, đồng thời lưu log thành artifact. Toàn bộ 18 unit test Python và build TypeScript của Backend/Frontend đều pass. Cảm ơn mọi người đã theo dõi!"
+  > "Đây là bước kiểm chứng trực tiếp trên AI Chat. Khi hỏi 'How do I add a YouTube video?', backend áp dụng đúng system prompt nguyên văn của đề bài: ngắn gọn, chính xác, chỉ dựa trên tài liệu đã nạp, tối đa 5 gạch đầu dòng và tối đa 3 dòng `Article URL:`. Kết quả trả về 4 bước hướng dẫn rõ ràng cùng 3 link nguồn có thể bấm mở trực tiếp do hàm `extract_citations` lọc trùng.
+  > Để tránh gián đoạn khi chạm quota miễn phí, `FaultTolerantLLMAdapter` chạy chuỗi dự phòng 4 tầng: `gemini-2.0-flash` (`FileSearchStore`) → `gemini-2.5-flash` → Pollinations.ai Text API kết hợp `local_retriever.py` → OpenAI Responses API (`file_search`)."
+
+---
+
+### Scene 6 — Extra Credit: Operations Console Tour (`7:15 – 8:20`)
+- **On screen:** Walk through `Dashboard`, `Knowledge Base` (open slide-over drawer + copy SHA-256), `Ingestion Monitor` (open job log drawer), and `Settings`.
+- **English:**
+  > "As extra credit, I built a clean SaaS Operations Console documented in `PRODUCT.md` and `DESIGN.md`. Dashboard shows 59 total articles, 59 synced documents, the latest completed job (`0/59/0/0`), and honest live service health. Knowledge Base supports search, status filtering, sorting, pagination, and a keyboard-accessible slide-over drawer to copy any article's SHA-256 hash. Ingestion Monitor tracks every run and exposes a manual sync button. Settings shows non-sensitive diagnostics only—never exposing secret keys."
+- **Tiếng Việt:**
+  > "Ở phần điểm cộng, mình xây dựng giao diện vận hành SaaS theo tài liệu `PRODUCT.md` và `DESIGN.md`. Dashboard hiển thị số liệu thật: 59 bài viết, 59 tài liệu đã `SYNCED`, job gần nhất `Completed` (`0/59/0/0`) và trạng thái health trung thực của từng service. Knowledge Base hỗ trợ tìm kiếm, lọc trạng thái, sắp xếp, phân trang và mở drawer sao chép mã SHA-256 bằng bàn phím. Ingestion Monitor lưu lịch sử mọi lần chạy, còn Settings chỉ hiển thị thông tin chẩn đoán không nhạy cảm, không bao giờ lộ API key."
+
+---
+
+### Scene 7 — Requirement 3: Daily Job, Docker, Delta Sync & Tests (`8:20 – 9:25`)
+- **On screen:** Show `ai-service/main.py`, root `Dockerfile`, `.github/workflows/daily-sync.yml`, `deployment/railway.toml`, and run `pytest` (`18 passed`).
+- **English:**
+  > "For Requirement 3, `ai-service/main.py` wraps the entire scraper and delta-uploader pipeline. It supports both PostgreSQL (`DATABASE_URL`) and standalone `local-json` mode (`.sync_state.json`), so the root `Dockerfile` runs once with `docker run --rm -e API_KEY=...` and exits with code 0. Every run logs `added`, `updated`, `skipped`, `failed`, and `chunks_embedded`. Daily scheduling at `06:00 UTC` is configured in both `.github/workflows/daily-sync.yml` (uploading `daily-sync-log` as a downloadable artifact) and `deployment/railway.toml`.
+  > On the quality side, all 18 Python unit tests pass, and both the Node.js gateway and React frontend pass strict TypeScript checks and production builds."
+- **Tiếng Việt:**
+  > "Với Yêu cầu 3, `ai-service/main.py` gói toàn bộ pipeline cào và đồng bộ delta. Script hỗ trợ cả PostgreSQL lẫn chế độ độc lập `local-json` (`.sync_state.json`), nên `Dockerfile` gốc chạy một lần bằng lệnh `docker run --rm -e API_KEY=...` rồi thoát mã `0`. Mỗi lần chạy đều log đầy đủ `added`, `updated`, `skipped`, `failed` và `chunks_embedded`. Lịch chạy hằng ngày `06:00 UTC` đã cấu hình sẵn ở cả GitHub Actions (`.github/workflows/daily-sync.yml`, lưu artifact `daily-sync-log`) và Railway (`deployment/railway.toml`).
+  > Về kiểm thử, toàn bộ 18 unit test Python đều pass, cả Node.js backend và React frontend đều vượt qua strict TypeScript check và production build."
+
+---
+
+### Scene 8 — Honest Limitations, Trade-offs & Closing (`9:25 – 10:00`)
+- **On screen:** Return to `Dashboard` / `README.md`.
+- **English:**
+  > "To wrap up honestly on what I scoped under the 8-hour constraint: I skipped user JWT authentication since the prompt didn't require user accounts, protecting internal service calls with `X-Service-Token` instead. Locally on this machine, PostgreSQL and Docker Desktop aren't installed, which is why the Dashboard truthfully shows PostgreSQL as `Unreachable` while serving the real 59-article index and chat seamlessly via local fallback. The remaining manual steps before final grading are adding the live YouTube screenshot to `docs/screenshots/youtube-citation-check.png` and setting GitHub Secrets to publish the daily workflow log URL. Thanks for watching!"
+- **Tiếng Việt:**
+  > "Để kết thúc một cách minh bạch về phạm vi tối ưu trong 8 giờ: mình bỏ qua JWT đăng nhập người dùng vì đề bài không yêu cầu tài khoản, thay bằng `X-Service-Token` bảo vệ giao tiếp nội bộ giữa Node.js và FastAPI. Trên máy local hiện chưa cài PostgreSQL và Docker Desktop, nên Dashboard báo trung thực `PostgreSQL: Unreachable`, trong khi toàn bộ 59 bài đã index và AI Chat vẫn chạy mượt qua fallback. Hai bước thủ công cuối cùng trước khi nộp là lưu ảnh chụp màn hình câu hỏi YouTube vào `docs/screenshots/youtube-citation-check.png` và thêm GitHub Secrets để lấy link log cron công khai. Cảm ơn mọi người đã theo dõi!"

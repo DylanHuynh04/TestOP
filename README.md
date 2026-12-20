@@ -2,7 +2,7 @@
 
 A production-minded **Retrieval-Augmented Generation (RAG)** customer support platform and automated daily knowledge-base synchronization pipeline built with **Hexagonal Architecture (Ports & Adapters)**.
 
-The system scrapes Zendesk Help Center articles, normalizes HTML into clean Markdown, detects content changes via **SHA-256**, synchronizes deltas into a managed Vector Store (**Google Gemini `FileSearchStore`** or **OpenAI Vector Store**), and serves grounded answers with `Article URL:` citations through a **Fault-Tolerant AI Chain**.
+The system scrapes Zendesk Help Center articles (`ZENDESK_BASE_URL`), normalizes HTML into clean Markdown, detects content changes via **SHA-256**, synchronizes deltas into a managed Vector Store (**Google Gemini `FileSearchStore`** or **OpenAI Vector Store**), and serves grounded answers with `Article URL:` citations through a **Fault-Tolerant AI Chain**.
 
 ---
 
@@ -17,46 +17,64 @@ The system scrapes Zendesk Help Center articles, normalizes HTML into clean Mark
 
 ---
 
-## 1. End-to-End BPMN Process Diagram
+## 1. BPMN Process Diagrams
+
+### 1a. Daily Delta-Sync Ingestion Flow
 
 ```mermaid
 flowchart LR
-    subgraph Lane_Trigger["Scheduler / User"]
-        S1(("Start: Daily Cron / CLI"))
-        U1(("Start: User Question"))
-        U2["View Answer & Article URLs"]
-        E2((("End")))
+    subgraph L_Trig["Scheduler / CLI"]
+        S1(["Start: Cron / CLI"])
+        E1(["End: Exit 0"])
     end
 
-    subgraph Lane_Gateway["React UI & Node.js Gateway"]
-        GW1["Validate & Persist User Message"]
-        GW2["Persist Assistant Reply & Citations"]
-    end
-
-    subgraph Lane_AI["FastAPI AI Service"]
+    subgraph L_AI["FastAPI AI Service / main.py"]
         A1["Fetch Zendesk Articles"]
-        A2["Clean HTML & Convert to Markdown"]
+        A2["Clean HTML to Markdown"]
         A3["Compute SHA-256 Hash"]
-        G1{"New or Hash Changed?"}
-        A4["Skip Unchanged Article"]
-        A5["Log Job Summary & Exit 0"]
-        E1((("End")))
-        A6["Fault-Tolerant RAG Orchestrator"]
-        A7["Extract up to 3 Article URLs"]
+        G1{"New or Changed?"}
+        A4["Skip Unchanged"]
+        A5["Log Counts & Summary"]
     end
 
-    subgraph Lane_Data["PostgreSQL & Vector Store"]
-        D1[("Upsert PENDING + article_versions")]
-        D2["Upload & Poll Vector Store"]
+    subgraph L_Store["PostgreSQL / Vector Store"]
+        D1[("Save PENDING + Version")]
+        D2["Upload & Poll Index"]
         D3[("Mark SYNCED or FAILED")]
-        D4[("Retrieve Grounded Chunks")]
     end
 
     S1 --> A1 --> A2 --> A3 --> G1
-    G1 -->|"No (Same SHA-256 & SYNCED)"| A4 --> A5 --> E1
-    G1 -->|"Yes (ADDED / UPDATED / FAILED)"| D1 --> D2 --> D3 --> A5
+    G1 -->|"No (Same SHA-256)"| A4 --> A5
+    G1 -->|"Yes (ADD / UPD / FAIL)"| D1 --> D2 --> D3 --> A5
+    A5 --> E1
+```
 
-    U1 --> GW1 --> A6 --> D4 --> A6 --> A7 --> GW2 --> U2 --> E2
+### 1b. Grounded RAG Q&A Flow
+
+```mermaid
+flowchart LR
+    subgraph L_User["User / React UI"]
+        U1(["Start: Ask Question"])
+        U2["Render Markdown & Citations"]
+        E2(["End"])
+    end
+
+    subgraph L_GW["Node.js Gateway"]
+        GW1["Validate & Save User Msg"]
+        GW2["Save Assistant Reply"]
+    end
+
+    subgraph L_RAG["FastAPI AI Service"]
+        R1["Build Verbatim Prompt"]
+        R2["Extract up to 3 URLs"]
+    end
+
+    subgraph L_LLM["AI Chain & Vector Store"]
+        M1["Gemini / Pollinations / OpenAI"]
+        V1[("Retrieve Top Chunks")]
+    end
+
+    U1 --> GW1 --> R1 --> M1 --> V1 --> R2 --> GW2 --> U2 --> E2
 ```
 
 ---
@@ -66,18 +84,34 @@ flowchart LR
 Dependencies point **inward only**. Domain entities and business rules have zero dependencies on FastAPI, SQLAlchemy, Express, or AI SDKs.
 
 ```mermaid
-flowchart TD
-    PRES["Presentation Layer<br/>FastAPI Routers (/internal/v1) · Express Routes + Zod (/api/v1)"]
-    INFRA["Infrastructure Layer (Adapters)<br/>SQLAlchemy · pg Pool · Gemini SDK · OpenAI SDK · Pollinations · Zendesk · BS4"]
-    APP["Application Layer (Use Cases)<br/>IngestArticlesUseCase · AnswerQuestionUseCase · CheckHealthUseCase"]
-    PORTS["Ports (Interfaces)<br/>ArticleRepository · IngestionJobRepository · ScraperPort · VectorStorePort · LLMPort"]
-    DOM["Domain Layer<br/>Article · IngestionJob · ContentHash (SHA-256) · Citation · DomainException"]
+flowchart TB
+    subgraph Driving["Driving Adapters (Inbound)"]
+        FE["React UI"]
+        GW["Express Routes + Zod"]
+        API["FastAPI Routers"]
+        CLI["main.py CLI / Cron"]
+    end
 
-    PRES --> APP
-    INFRA --> PORTS
-    APP --> PORTS
-    APP --> DOM
-    PORTS --> DOM
+    subgraph Core["Application Core"]
+        UC["Use Cases<br/>IngestArticlesUseCase<br/>AnswerQuestionUseCase<br/>CheckHealthUseCase"]
+        PORTS["Ports (Interfaces)<br/>ArticleRepository · ScraperPort<br/>VectorStorePort · LLMPort"]
+        DOM["Domain Layer<br/>Article · IngestionJob · ContentHash<br/>Citation · DomainException"]
+    end
+
+    subgraph Driven["Driven Adapters (Outbound)"]
+        DB["SQLAlchemy / pg Pool / local-json"]
+        SCR["ZendeskScraper + BS4 Markdown"]
+        AI["Gemini · Pollinations · OpenAI"]
+    end
+
+    FE --> GW --> API
+    API --> UC
+    CLI --> UC
+    UC --> DOM
+    UC --> PORTS
+    DB -.->|"implements"| PORTS
+    SCR -.->|"implements"| PORTS
+    AI -.->|"implements"| PORTS
 ```
 
 ---
@@ -86,16 +120,16 @@ flowchart TD
 
 ```mermaid
 flowchart TB
-    U["User Browser"] --> FE["React + TypeScript + Vite + Tailwind (frontend/)"]
-    FE -->|"REST JSON (/api/v1)"| GW["Node.js + Express + Zod Gateway (backend/)"]
-    GW -->|"Owns app.* schema"| DB_APP[("PostgreSQL: app.conversations, app.messages")]
-    GW -->|"Internal HTTP (X-Service-Token)"| AI["Python FastAPI AI Service (ai-service/)"]
+    U["User Browser"] --> FE["React + TypeScript + Vite (frontend/)"]
+    FE -->|"REST JSON /api/v1"| GW["Node.js + Express + Zod (backend/)"]
+    GW -->|"Owns app schema"| DB_APP[("PostgreSQL: app.conversations, app.messages")]
+    GW -->|"Internal HTTP + X-Service-Token"| AI["FastAPI AI Service (ai-service/)"]
 
-    AI -->|"Owns ingestion.* schema"| DB_ING[("PostgreSQL: ingestion.articles, versions, jobs, logs")]
-    AI -->|"Writes <slug>.md"| FS["Local / Volume Markdown Store (ai-service/data/articles/)"]
-    AI -->|"Primary"| GEM["Google Gemini 2.0/2.5 Flash + FileSearchStore"]
+    AI -->|"Owns ingestion schema"| DB_ING[("PostgreSQL: ingestion.articles, jobs, logs")]
+    AI -->|"Writes slug.md"| FS["Markdown Store (ai-service/data/articles/)"]
+    AI -->|"Primary & Fallback 1"| GEM["Gemini 2.0 / 2.5 Flash + FileSearchStore"]
     AI -->|"Fallback 2"| POL["Pollinations.ai Text API + Local Retriever"]
-    AI -->|"Optional / Fallback 3"| OAI["OpenAI Responses API + Vector Store"]
+    AI -->|"Optional Fallback 3"| OAI["OpenAI Responses API + Vector Store"]
 ```
 
 ---
@@ -108,16 +142,16 @@ sequenceDiagram
     participant UI as React Frontend
     participant GW as Node.js Gateway
     participant AI as FastAPI AI Service
-    participant LLM as Gemini / Pollinations / OpenAI
+    participant LLM as Fault-Tolerant AI Chain
     participant VS as Vector Store / Local MD
 
-    User->>UI: Ask question (e.g. "How do I add a YouTube video?")
+    User->>UI: Ask "How do I add a YouTube video?"
     UI->>GW: POST /api/v1/chat/conversations/:id/messages
     GW->>AI: POST /internal/v1/chat/ask (X-Service-Token)
-    AI->>LLM: Grounded prompt + file_search tool
+    AI->>LLM: Verbatim prompt + file_search tool
     LLM->>VS: Retrieve top matching chunks
     VS-->>LLM: Relevant Markdown excerpts + Article URLs
-    LLM-->>AI: Grounded answer (<= 5 bullets)
+    LLM-->>AI: Grounded answer (max 5 bullets)
     AI->>AI: Extract & deduplicate up to 3 Article URLs
     AI-->>GW: Answer, citations, model, usage, latencyMs
     GW-->>UI: Persist & return assistant message
@@ -131,8 +165,8 @@ sequenceDiagram
 ```mermaid
 stateDiagram-v2
     [*] --> RUNNING
-    RUNNING --> COMPLETED: All articles ADDED/UPDATED/SKIPPED
-    RUNNING --> PARTIAL_FAILED: >= 1 article FAILED (safe retry on next run)
+    RUNNING --> COMPLETED: All articles processed with 0 failures
+    RUNNING --> PARTIAL_FAILED: 1 or more articles failed (auto-retried next run)
     RUNNING --> FAILED: Fatal scraper or store initialization error
     COMPLETED --> [*]
     PARTIAL_FAILED --> [*]
@@ -148,8 +182,8 @@ stateDiagram-v2
 | **Frontend** | React 18, TypeScript, Vite, Tailwind CSS, TanStack Query, React Router |
 | **API Gateway** | Node.js 22+, TypeScript, Express, Zod, `pg` |
 | **AI & Ingestion** | Python 3.11+, FastAPI, Pydantic, SQLAlchemy 2.0, Alembic, `httpx`, BeautifulSoup4, Markdownify |
-| **AI Providers** | Google GenAI (`FileSearchStore`, `gemini-2.0-flash`), Pollinations.ai Text API, OpenAI Responses API |
-| **Database** | PostgreSQL 16 (isolated `app` and `ingestion` schemas) |
+| **AI Providers** | Google GenAI (`FileSearchStore`, `gemini-2.0-flash`, `gemini-2.5-flash`), Pollinations.ai Text API, OpenAI Responses API |
+| **Database** | PostgreSQL 16 (isolated `app` and `ingestion` schemas) + `local-json` standalone CLI fallback |
 | **Infrastructure** | Docker, Docker Compose, Railway Cron, GitHub Actions |
 
 ---
@@ -163,12 +197,12 @@ stateDiagram-v2
 ├── ai-service/                # FastAPI Hexagonal AI & ingestion service (owns ingestion.* schema)
 │   ├── app/                   # domain/, application/, infrastructure/, presentation/
 │   ├── alembic/               # Database migrations for ingestion.*
-│   ├── data/articles/         # Normalized <slug>.md artifacts
-│   ├── tests/                 # Pytest unit test suite
+│   ├── data/articles/         # Normalized <slug>.md artifacts (gitignored)
+│   ├── tests/                 # Pytest unit test suite (18 tests)
 │   └── main.py                # Standalone daily sync CLI (exits 0)
 ├── database/                  # PostgreSQL schema initialization & app.* migrations
 ├── deployment/                # Railway Cron configuration (railway.toml)
-├── docs/                      # Architecture, API, DB, deployment, testing & video script
+├── docs/                      # Architecture, API, DB, deployment, testing & 10-min video script
 ├── Dockerfile                 # One-shot daily sync container (exits 0)
 ├── docker-compose.yml         # Fullstack local stack
 ├── PRODUCT.md                 # Product truth & constraints
@@ -183,7 +217,7 @@ stateDiagram-v2
 
 ```bash
 cp .env.sample .env
-# Set GEMINI_API_KEY (free via Google AI Studio) or OPENAI_API_KEY
+# Set ZENDESK_BASE_URL, plus GEMINI_API_KEY (free tier) or OPENAI_API_KEY
 # Optional fallback: POLLINATIONS_API_KEY
 ```
 
@@ -213,17 +247,18 @@ cd frontend && npm run typecheck && npm run build
 
 ---
 
-## Daily Job Logs, Screenshot & Documentation
+## Chunking, Citation & Daily Job
 
+- **Chunking:** OpenAI static chunking (`max_chunk_size_tokens=800`, `chunk_overlap_tokens=200`); Gemini `FileSearchStore` managed chunking with deterministic local chunk-count estimation logged per file (`59` articles, `259` estimated chunks in the latest verified run).
 - **Daily Schedule:** `06:00 UTC` via [daily-sync.yml](.github/workflows/daily-sync.yml) (`daily-sync-log` artifact) and [railway.toml](deployment/railway.toml).
 - **Last Run Logs:** `<ADD_PUBLIC_LINK_TO_RAILWAY_OR_GITHUB_ACTIONS_RUN_HERE>`
-- **Full Documentation:** [docs/README.md](docs/README.md) · [Architecture](docs/architecture.md) · [Data Flow](docs/data-flow.md) · [Ingestion](docs/ingestion-pipeline.md) · [RAG System](docs/rag-system.md) · [Database](docs/database-design.md) · [API Reference](docs/api-reference.md) · [Delivery Video Script](docs/delivery-video-script.md)
+- **Documentation Index:** [docs/README.md](docs/README.md) · [Architecture](docs/architecture.md) · [Data Flow](docs/data-flow.md) · [Ingestion](docs/ingestion-pipeline.md) · [RAG System](docs/rag-system.md) · [Database](docs/database-design.md) · [API Reference](docs/api-reference.md) · [10-Min Video Script](docs/delivery-video-script.md)
 
 Test query: *"How do I add a YouTube video?"*
 
-![Assistant answering with citations](docs/screenshots/youtube-citation-check.png)
+*(Add live screenshot at `docs/screenshots/youtube-citation-check.png` after final run.)*
 
 ## Security
 
-- Secrets (`.env`, API keys, DB credentials) are never committed or exposed to the browser.
-- Service-to-service calls between `backend/` and `ai-service/` require `X-Service-Token` verified via constant-time `hmac.compare_digest`.
+- Secrets (`.env`, API keys, DB credentials) are gitignored and never exposed to the browser.
+- Service-to-service calls between `backend/` and `ai-service/` verify `X-Service-Token` using constant-time `hmac.compare_digest`.

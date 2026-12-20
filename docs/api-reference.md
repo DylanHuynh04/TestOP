@@ -6,7 +6,7 @@ Validated with **Zod** (`backend/src/modules/*/presentation/*.routes.ts`).
 
 | Method | Path | Description | Response |
 | --- | --- | --- | --- |
-| `GET` | `/api/v1/health` | Aggregate health for Node, PostgreSQL, FastAPI, Vector Store | `200` (`ok`) or `503` (`degraded`) |
+| `GET` | `/api/v1/health` | Aggregate health for Node, PostgreSQL, FastAPI, Vector Store | `200` JSON (`status: "ok" \| "degraded"`) |
 | `GET` | `/api/v1/dashboard/summary` | Total articles, indexed docs, last job counts, system status | `200` JSON |
 | `POST` | `/api/v1/chat/conversations` | Create a conversation (`{ title? }`) | `201` `Conversation` |
 | `GET` | `/api/v1/chat/conversations` | List conversations (`?limit=20`) | `200` `{ items }` |
@@ -25,8 +25,8 @@ Protected by `verify_service_token` (`X-Service-Token` header) except `/internal
 | --- | --- | --- |
 | `GET` | `/internal/v1/health` | `app/presentation/api/health.py` |
 | `POST` | `/internal/v1/chat/ask` | `app/presentation/api/chat.py` |
-| `GET` | `/internal/v1/articles` | `app/presentation/api/knowledge.py` |
-| `GET` | `/internal/v1/ingestion/jobs` | `app/presentation/api/ingestion.py` |
+| `GET` | `/internal/v1/articles` | `app/presentation/api/knowledge.py` (reads Postgres, falls back to `.sync_state.json`) |
+| `GET` | `/internal/v1/ingestion/jobs` | `app/presentation/api/ingestion.py` (reads Postgres, falls back to `.sync_jobs.json`) |
 | `GET` | `/internal/v1/ingestion/jobs/{job_id}` | `app/presentation/api/ingestion.py` |
 | `POST` | `/internal/v1/ingestion/run` | `app/presentation/api/ingestion.py` |
 
@@ -41,4 +41,3 @@ Protected by `verify_service_token` (`X-Service-Token` header) except `/internal
   }
 }
 ```
-

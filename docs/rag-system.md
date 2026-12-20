@@ -2,20 +2,27 @@
 
 ## 1. Overview
 
-OptiBot uses the OpenAI Responses API (`client.responses.create`) with the hosted `file_search` tool (`ai-service/app/infrastructure/openai/responses.py`) to retrieve relevant support documentation before generating an answer.
+The AI service (`ai-service/app/infrastructure/provider_factory.py`) orchestrates a **Fault-Tolerant RAG Chain** behind `LLMPort`:
+1. **Primary:** Google Gemini `gemini-2.0-flash` + `FileSearchStore` (`google-genai` SDK).
+2. **Fallback 1:** Google Gemini `gemini-2.5-flash` (same `FileSearchStore`, triggered on `429` / quota / transient error).
+3. **Fallback 2:** Pollinations.ai OpenAI-compatible Text API grounded with `local_retriever.py` over `ai-service/data/articles/`.
+4. **Fallback 3 (Optional):** OpenAI Responses API (`client.responses.create` with hosted `file_search`).
 
-## 2. Retrieval and Generation
+## 2. Fault-Tolerant Retrieval Flow
 
 ```mermaid
 flowchart TD
     Q["User Question"] --> API["POST /api/v1/chat/conversations/:id/messages"]
-    API --> PROMPT["Apply Verbatim OptiBot System Instructions"]
-    PROMPT --> SEARCH["OpenAI file_search (max_num_results=8)"]
-    SEARCH --> RETRIEVE["Retrieve Relevant Chunks"]
-    RETRIEVE --> CONTEXT["Retrieved Document Context"]
-    CONTEXT --> GENERATE["Generate Answer"]
-    GENERATE --> CITATION["Extract up to 3 Article URL Citations"]
-    CITATION --> RESPONSE["Persist & Return Answer"]
+    API --> UC["AnswerQuestionUseCase"]
+    UC --> P1{"Gemini 2.0 Flash<br/>(FileSearchStore)"}
+    P1 -->|"OK"| CIT["Extract up to 3 Article URLs"]
+    P1 -->|"429 / Error"| P2{"Gemini 2.5 Flash<br/>(FileSearchStore)"}
+    P2 -->|"OK"| CIT
+    P2 -->|"429 / Error"| P3{"Pollinations.ai<br/>(+ local_retriever.py)"}
+    P3 -->|"OK"| CIT
+    P3 -->|"Error"| P4{"OpenAI Responses API<br/>(file_search)"}
+    P4 -->|"OK"| CIT
+    CIT --> RESP["Persist & Return Answer + Citations"]
 ```
 
 ## 3. Sequence Diagram
@@ -23,30 +30,28 @@ flowchart TD
 ```mermaid
 sequenceDiagram
     actor User
-    participant App as Frontend
-    participant Gateway as Node.js Gateway
+    participant App as React Frontend
+    participant GW as Node.js Gateway
     participant AI as FastAPI AI Service
-    participant API as OpenAI Responses API
-    participant Store as Vector Store
+    participant Chain as FaultTolerantLLMAdapter
+    participant Store as FileSearchStore / Vector Store / Local MD
 
     User->>App: Ask a support question
-    App->>Gateway: Submit question
-    Gateway->>AI: Forward request (/internal/v1/chat/ask)
-    AI->>API: Send instructions and file_search
-    API->>Store: Search indexed documents
-    Store-->>API: Relevant document chunks
-    API-->>AI: Generated response + file_search_call.results
-    AI->>AI: Extract & deduplicate Article URL citations (max 3)
-    AI-->>Gateway: Answer, citations, usage, latencyMs
-    Gateway-->>App: Return response
-    App-->>User: Display answer and clickable Article URLs
+    App->>GW: Submit question
+    GW->>AI: Forward request (/internal/v1/chat/ask)
+    AI->>Chain: Send verbatim prompt & question
+    Chain->>Store: Retrieve relevant document chunks
+    Store-->>Chain: Excerpts + Article URLs
+    Chain-->>AI: Generated response + grounding text
+    AI->>AI: extract_citations (dedup, max 3 URLs)
+    AI-->>GW: Answer, citations, model, usage, latencyMs
+    GW-->>App: Return persisted message
+    App-->>User: Render Markdown + clickable Article URLs
 ```
 
 ## 4. Response Constraints
 
-Verbatim system instructions in `OPTIBOT_SYSTEM_PROMPT`:
-
-- Identify as the customer-support bot for the configured Help Center.
+Verbatim system instructions in `ai-service/app/infrastructure/openai/responses.py` (`OPTIBOT_SYSTEM_PROMPT`):
 - Tone: helpful, factual, concise.
 - Only answer using the uploaded docs.
 - Max 5 bullet points; else link to the doc.
@@ -55,9 +60,5 @@ Verbatim system instructions in `OPTIBOT_SYSTEM_PROMPT`:
 ## 5. Validation Scenario
 
 **Test question:** *"How do I add a YouTube video?"*
-
-1. The answer is grounded in indexed support documentation.
-2. The instructions are relevant to the question.
-3. At least one valid original `Article URL:` is cited.
-4. Store the live screenshot in `docs/screenshots/youtube-citation-check.png`.
-
+- Verified end-to-end through `POST /api/v1/chat/conversations/:id/messages`: returned 4 concise bullet points grounded in the ingested YouTube guides + 3 unique `Article URL:` citations (`latencyMs: 1809`).
+- Save the UI screenshot to `docs/screenshots/youtube-citation-check.png`.

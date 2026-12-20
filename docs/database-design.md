@@ -42,7 +42,7 @@ erDiagram
 
     INGESTION_VECTOR_STORE_FILES {
         uuid id PK
-        uuid article_id FK, UK
+        uuid article_id FK,UK
         text vector_store_id
         text openai_file_id UK
         varchar uploaded_sha256
@@ -94,8 +94,8 @@ erDiagram
     }
 ```
 
-## Indexes & Transaction Safety
+## Indexes, Standalone Fallback & Transaction Safety
 
 - **Indexes:** `idx_articles_sync_status`, `idx_articles_title`, `idx_ingestion_jobs_started_at`, `idx_ingestion_logs_job_action`, `idx_messages_conversation_created_at`, `idx_conversations_updated_at`.
-- **Two-phase Vector Store sync:** `SqlAlchemyArticleRepository.upsert_pending` commits `PENDING` + a new `ArticleVersionModel` before calling OpenAI. Only after `create_and_poll` returns `completed` does `mark_synced` update `sync_status = 'SYNCED'` and `vector_store_files`.
-
+- **Two-phase Vector Store sync:** `SqlAlchemyArticleRepository.upsert_pending` commits `PENDING` + a new `ArticleVersionModel` before calling Gemini/OpenAI. Only after indexing completes does `mark_synced` update `sync_status = 'SYNCED'` and `vector_store_files`.
+- **Standalone CLI fallback:** When `DATABASE_URL` is unset in `main.py`, state persists to `ai-service/data/articles/.sync_state.json` and `.sync_jobs.json` (both gitignored) so `docker run -e API_KEY=...` works without PostgreSQL.
