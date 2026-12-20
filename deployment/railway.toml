@@ -1,0 +1,13 @@
+# Railway deployment config for the daily delta-sync cron service
+# Docs: https://docs.railway.com/reference/cron-jobs
+
+[build]
+builder = "DOCKERFILE"
+dockerfilePath = "Dockerfile"
+
+[deploy]
+startCommand = "python /app/ai-service/main.py"
+cronSchedule = "0 6 * * *"
+restartPolicyType = "ON_FAILURE"
+restartPolicyMaxRetries = 2
+

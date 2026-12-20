@@ -1,0 +1,39 @@
+# Environment & Secrets
+.env
+.env.local
+.env.*.local
+*.pem
+*.key
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Node.js
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+
+# Generated artifacts / local runtime state / logs
+ai-service/data/articles/*.md
+ai-service/data/articles/.sync_state.json
+ai-service/data/articles/.sync_jobs.json
+!ai-service/data/articles/.gitkeep
+logs/
+*.log
+
+# OS / IDE / Agent Harness
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+.agent/
+.agents/
+.impeccable/config.local.json

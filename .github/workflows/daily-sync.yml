@@ -1,0 +1,41 @@
+name: Daily Knowledge Base Sync
+
+on:
+  schedule:
+    # Runs once daily at 06:00 UTC
+    - cron: "0 6 * * *"
+  workflow_dispatch:
+
+jobs:
+  delta-sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build daily sync image
+        run: docker build -t beacon-daily-sync .
+
+      - name: Run delta ingestion job
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          OPENAI_VECTOR_STORE_ID: ${{ secrets.OPENAI_VECTOR_STORE_ID }}
+          ZENDESK_MAX_ARTICLES: "50"
+          INGESTION_TRIGGER: "CRON"
+        run: |
+          mkdir -p sync-output
+          docker run --rm \
+            -e OPENAI_API_KEY \
+            -e OPENAI_VECTOR_STORE_ID \
+            -e ZENDESK_MAX_ARTICLES \
+            -e INGESTION_TRIGGER \
+            -v "${{ github.workspace }}/sync-output:/app/ai-service/data/articles" \
+            beacon-daily-sync | tee sync-output/last-run.log
+
+      - name: Upload last run artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: daily-sync-log
+          path: sync-output/last-run.log
+          retention-days: 30
+

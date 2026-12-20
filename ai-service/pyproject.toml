@@ -1,0 +1,11 @@
+[project]
+name = "beacon-ai-service"
+version = "0.1.0"
+description = "Hexagonal FastAPI AI & Knowledge Base Ingestion Service"
+requires-python = ">=3.10"
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+addopts = "-v"
+
